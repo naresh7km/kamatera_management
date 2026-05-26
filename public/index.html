@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kamatera Servers</title>
+    <style>
+      :root {
+        --bg: #0f1115;
+        --panel: #161a22;
+        --panel-2: #1d2230;
+        --border: #2a3142;
+        --text: #e6e8ee;
+        --muted: #8b93a7;
+        --accent: #4f8cff;
+        --green: #2ecc71;
+        --red: #e74c3c;
+        --amber: #f39c12;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+      }
+      header {
+        padding: 24px 32px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      header h1 { font-size: 20px; margin: 0; font-weight: 600; }
+      .refresh {
+        background: var(--panel-2);
+        color: var(--text);
+        border: 1px solid var(--border);
+        padding: 8px 16px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      .refresh:hover { background: var(--border); }
+      main { padding: 24px 32px; max-width: 1200px; margin: 0 auto; }
+      .status-bar {
+        padding: 12px 16px;
+        border-radius: 6px;
+        margin-bottom: 16px;
+        font-size: 14px;
+        display: none;
+      }
+      .status-bar.show { display: block; }
+      .status-bar.success { background: rgba(46,204,113,0.15); border: 1px solid var(--green); color: var(--green); }
+      .status-bar.error { background: rgba(231,76,60,0.15); border: 1px solid var(--red); color: var(--red); }
+      .status-bar.info { background: rgba(79,140,255,0.15); border: 1px solid var(--accent); color: var(--accent); }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 20px;
+      }
+      .card h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        font-weight: 600;
+        word-break: break-all;
+      }
+      .card .id { color: var(--muted); font-size: 12px; margin-bottom: 12px; font-family: ui-monospace, Menlo, monospace; }
+      .meta {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 12px;
+        font-size: 13px;
+        margin-bottom: 16px;
+      }
+      .meta dt { color: var(--muted); }
+      .meta dd { margin: 0; }
+      .power {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+      }
+      .power.on { background: rgba(46,204,113,0.2); color: var(--green); }
+      .power.off { background: rgba(231,76,60,0.2); color: var(--red); }
+      .power.unknown { background: rgba(139,147,167,0.2); color: var(--muted); }
+      .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      button.action {
+        flex: 1;
+        min-width: 90px;
+        padding: 8px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--text);
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 500;
+        transition: filter 0.1s;
+      }
+      button.action:hover:not(:disabled) { filter: brightness(1.2); }
+      button.action:disabled { opacity: 0.5; cursor: not-allowed; }
+      button.on { border-color: var(--green); color: var(--green); }
+      button.off { border-color: var(--red); color: var(--red); }
+      button.reboot { border-color: var(--amber); color: var(--amber); }
+      .empty, .loading {
+        text-align: center;
+        padding: 60px 20px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Kamatera Server Control</h1>
+      <button class="refresh" id="refresh">Refresh</button>
+    </header>
+    <main>
+      <div class="status-bar" id="status"></div>
+      <div id="content" class="loading">Loading servers&hellip;</div>
+    </main>
+
+    <script>
+      const statusEl = document.getElementById('status');
+      const contentEl = document.getElementById('content');
+      const refreshBtn = document.getElementById('refresh');
+
+      let statusTimer = null;
+      function showStatus(message, kind = 'info', autoHide = true) {
+        clearTimeout(statusTimer);
+        statusEl.className = `status-bar show ${kind}`;
+        statusEl.textContent = message;
+        if (autoHide) {
+          statusTimer = setTimeout(() => statusEl.classList.remove('show'), 5000);
+        }
+      }
+
+      function powerLabel(server) {
+        const p = (server.power || '').toLowerCase();
+        if (p === 'on') return { label: 'On', cls: 'on' };
+        if (p === 'off') return { label: 'Off', cls: 'off' };
+        return { label: p || 'Unknown', cls: 'unknown' };
+      }
+
+      function renderServers(servers) {
+        if (!Array.isArray(servers) || servers.length === 0) {
+          contentEl.className = 'empty';
+          contentEl.textContent = 'No servers found.';
+          return;
+        }
+        contentEl.className = 'grid';
+        contentEl.innerHTML = '';
+        for (const s of servers) {
+          const id = s.id || '';
+          const name = s.name || '(unnamed)';
+          const power = powerLabel(s);
+          const card = document.createElement('div');
+          card.className = 'card';
+          card.innerHTML = `
+            <h2>${escapeHtml(name)}</h2>
+            <div class="id">${escapeHtml(id)}</div>
+            <dl class="meta">
+              <dt>Power</dt><dd><span class="power ${power.cls}">${power.label}</span></dd>
+              <dt>Datacenter</dt><dd>${escapeHtml(s.datacenter || '—')}</dd>
+              <dt>CPU</dt><dd>${escapeHtml(String(s.cpu || '—'))}</dd>
+              <dt>RAM</dt><dd>${escapeHtml(String(s.ram || '—'))} MB</dd>
+            </dl>
+            <div class="actions">
+              <button class="action on" data-act="poweron">Power On</button>
+              <button class="action off" data-act="poweroff">Power Off</button>
+              <button class="action reboot" data-act="reboot">Reboot</button>
+            </div>
+          `;
+          card.querySelectorAll('button.action').forEach((btn) => {
+            btn.addEventListener('click', () => doAction(card, btn.dataset.act, { id, name }));
+          });
+          contentEl.appendChild(card);
+        }
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+      }
+
+      async function loadServers() {
+        contentEl.className = 'loading';
+        contentEl.textContent = 'Loading servers…';
+        try {
+          const res = await fetch('/api/servers');
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to fetch');
+          renderServers(data);
+        } catch (err) {
+          contentEl.className = 'empty';
+          contentEl.textContent = `Error: ${err.message}`;
+          showStatus(err.message, 'error', false);
+        }
+      }
+
+      async function doAction(card, action, target) {
+        const labels = { poweron: 'Power on', poweroff: 'Power off', reboot: 'Reboot' };
+        if (action !== 'poweron' && !confirm(`${labels[action]} "${target.name}"?`)) return;
+        const buttons = card.querySelectorAll('button.action');
+        buttons.forEach((b) => (b.disabled = true));
+        showStatus(`${labels[action]} request sent for ${target.name}…`, 'info', false);
+        try {
+          const res = await fetch(`/api/servers/${action}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(target.id ? { id: target.id } : { name: target.name }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Action failed');
+          showStatus(`${labels[action]} completed for ${target.name}.`, 'success');
+          setTimeout(loadServers, 2000);
+        } catch (err) {
+          showStatus(`${labels[action]} failed: ${err.message}`, 'error', false);
+        } finally {
+          buttons.forEach((b) => (b.disabled = false));
+        }
+      }
+
+      refreshBtn.addEventListener('click', loadServers);
+      loadServers();
+    </script>
+  </body>
+</html>

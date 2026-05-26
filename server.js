@@ -40,10 +40,31 @@ function handleError(res, err, fallback) {
   res.status(status).json({ error: message, details: data || null });
 }
 
+function extractIp(detail) {
+  const nets = detail?.networks;
+  if (!Array.isArray(nets)) return null;
+  for (const net of nets) {
+    const ips = net?.ips;
+    if (Array.isArray(ips) && ips.length > 0) return ips[0];
+  }
+  return null;
+}
+
 app.get('/api/servers', async (_req, res) => {
   try {
-    const { data } = await kamatera.get('/service/servers');
-    res.json(data);
+    const { data: servers } = await kamatera.get('/service/servers');
+    const enriched = await Promise.all(
+      (servers || []).map(async (s) => {
+        try {
+          const { data: detail } = await kamatera.post('/service/server/info', { id: s.id });
+          const d = Array.isArray(detail) ? detail[0] : detail;
+          return { id: s.id, name: s.name, power: s.power, ip: extractIp(d) };
+        } catch {
+          return { id: s.id, name: s.name, power: s.power, ip: null };
+        }
+      })
+    );
+    res.json(enriched);
   } catch (err) {
     handleError(res, err, 'Failed to list servers');
   }

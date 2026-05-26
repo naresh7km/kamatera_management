@@ -167,12 +167,9 @@
           card.className = 'card';
           card.innerHTML = `
             <h2>${escapeHtml(name)}</h2>
-            <div class="id">${escapeHtml(id)}</div>
             <dl class="meta">
               <dt>Power</dt><dd><span class="power ${power.cls}">${power.label}</span></dd>
-              <dt>Datacenter</dt><dd>${escapeHtml(s.datacenter || '—')}</dd>
-              <dt>CPU</dt><dd>${escapeHtml(String(s.cpu || '—'))}</dd>
-              <dt>RAM</dt><dd>${escapeHtml(String(s.ram || '—'))} MB</dd>
+              <dt>IP</dt><dd>${escapeHtml(s.ip || '—')}</dd>
             </dl>
             <div class="actions">
               <button class="action on" data-act="poweron">Power On</button>
